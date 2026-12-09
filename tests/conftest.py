@@ -3,7 +3,7 @@ import os
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
 from app.database import Base, get_db
@@ -56,7 +56,7 @@ def client():
         db.query(Recipient).delete()
         db.query(Customer).delete()
 
-        # Seed two customers.
+        # Seed three customers.
         customer_one = Customer(
             id=1,
             full_name="Test Customer One",
@@ -69,14 +69,21 @@ def client():
             email="customer2@test.com"
         )
 
+        customer_three = Customer(
+            id=3,
+            full_name="Test Customer Three",
+            email="customer3@test.com"
+        )
+
         db.add_all([
             customer_one,
-            customer_two
+            customer_two,
+            customer_three
         ])
 
         db.flush()
 
-        # Give each customer their own recipient.
+        # Give the first two customers their own recipients.
         recipient_one = Recipient(
             id=1,
             customer_id=1,
@@ -97,6 +104,25 @@ def client():
             recipient_one,
             recipient_two
         ])
+
+        db.flush()
+
+        # Synchronise PostgreSQL sequences after inserting explicit IDs.
+        db.execute(text("""
+            SELECT setval(
+                pg_get_serial_sequence('customers', 'id'),
+                (SELECT MAX(id) FROM customers),
+                true
+            )
+        """))
+
+        db.execute(text("""
+            SELECT setval(
+                pg_get_serial_sequence('recipients', 'id'),
+                (SELECT MAX(id) FROM recipients),
+                true
+            )
+        """))
 
         db.commit()
 

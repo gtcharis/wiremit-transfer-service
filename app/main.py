@@ -5,6 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import engine
 from app.routers.transfers import router as transfers_router
+from app.routers.recipients import router as recipients_router
 
 
 app = FastAPI(
@@ -14,7 +15,8 @@ app = FastAPI(
 )
 
 app.include_router(transfers_router)
-
+app.include_router(transfers_router)
+app.include_router(recipients_router)
 
 @app.get("/")
 def root():
