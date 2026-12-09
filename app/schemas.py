@@ -1,7 +1,7 @@
 from decimal import Decimal
 from datetime import datetime
 from pydantic import BaseModel, Field, ConfigDict
-
+from typing import Literal
 
 class TransferCreate(BaseModel):
     customer_id: int
@@ -62,3 +62,14 @@ class QuickSendCreate(BaseModel):
         le=Decimal("1000.00"),
         decimal_places=2
     )
+
+
+
+class PaymentSimulationRequest(BaseModel):
+    scenario: Literal[
+        "SUCCESS",
+        "INSUFFICIENT_FUNDS",
+        "PAYMENT_DECLINED",
+        "PROVIDER_ERROR",
+        "UNKNOWN_ERROR"
+    ]

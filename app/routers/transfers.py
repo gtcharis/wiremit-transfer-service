@@ -1,4 +1,4 @@
-
+import os
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -12,7 +12,8 @@ from app.schemas import (
     TransferCreate,
     TransferResponse,
     TransferCancelResponse,
-    QuickSendCreate
+    QuickSendCreate,
+    PaymentSimulationRequest
 )
 from app.services.fee_calculator import calculate_fee
 
@@ -257,6 +258,71 @@ def cancel_transfer(
         raise HTTPException(
             status_code=500,
             detail="Could not cancel transfer"
+        )
+
+    return transfer
+
+
+
+
+@router.post(
+    "/transfers/{transfer_id}/simulate-payment",
+    response_model=TransferResponse
+)
+def simulate_payment(
+    transfer_id: int,
+    payload: PaymentSimulationRequest,
+    db: Session = Depends(get_db)
+):
+    # This simulator must never be available in production.
+    app_env = os.getenv("APP_ENV", "development").lower()
+
+    if app_env == "production":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Payment simulation is disabled in production"
+        )
+
+    # Lock the transfer while processing its payment outcome.
+    transfer = db.scalar(
+        select(Transfer)
+        .where(Transfer.id == transfer_id)
+        .with_for_update()
+    )
+
+    if not transfer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Transfer not found"
+        )
+
+    # Only pending transfers can undergo payment simulation.
+    if transfer.status != "PENDING":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot simulate payment for a transfer with status {transfer.status}"
+        )
+
+    # Map simulated payment outcomes to transfer statuses.
+    scenario_statuses = {
+        "SUCCESS": "PAID",
+        "INSUFFICIENT_FUNDS": "FAILED",
+        "PAYMENT_DECLINED": "FAILED",
+        "PROVIDER_ERROR": "FAILED",
+        "UNKNOWN_ERROR": "FAILED"
+    }
+
+    transfer.status = scenario_statuses[payload.scenario]
+
+    try:
+        db.commit()
+        db.refresh(transfer)
+
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not update transfer payment status"
         )
 
     return transfer

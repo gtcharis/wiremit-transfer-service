@@ -1,3 +1,4 @@
+import pytest
 
 from decimal import Decimal
 
@@ -195,3 +196,107 @@ def test_quick_send_recipient_is_not_saved(client, db_session):
 
     assert recipient is not None
     assert recipient.is_saved is False
+    
+    
+
+
+
+def test_simulate_payment_success(client):
+    response = client.post(
+        "/transfers",
+        json={
+            "customer_id": 1,
+            "recipient_id": 1,
+            "amount": "100.00"
+        }
+    )
+    transfer_id = response.json()["id"]
+
+    response = client.post(
+        f"/transfers/{transfer_id}/simulate-payment",
+        json={"scenario": "SUCCESS"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "PAID"
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "INSUFFICIENT_FUNDS",
+        "PAYMENT_DECLINED",
+        "PROVIDER_ERROR",
+        "UNKNOWN_ERROR"
+    ]
+)
+def test_simulate_payment_failure(client, scenario):
+    response = client.post(
+        "/transfers",
+        json={
+            "customer_id": 1,
+            "recipient_id": 1,
+            "amount": "100.00"
+        }
+    )
+    transfer_id = response.json()["id"]
+
+    response = client.post(
+        f"/transfers/{transfer_id}/simulate-payment",
+        json={"scenario": scenario}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "FAILED"
+
+
+def test_simulate_payment_transfer_not_found(client):
+    response = client.post(
+        "/transfers/999999/simulate-payment",
+        json={"scenario": "SUCCESS"}
+    )
+
+    assert response.status_code == 404
+
+
+def test_cannot_simulate_terminal_transfer(client):
+    response = client.post(
+        "/transfers",
+        json={
+            "customer_id": 1,
+            "recipient_id": 1,
+            "amount": "100.00"
+        }
+    )
+    transfer_id = response.json()["id"]
+
+    client.post(
+        f"/transfers/{transfer_id}/simulate-payment",
+        json={"scenario": "SUCCESS"}
+    )
+
+    response = client.post(
+        f"/transfers/{transfer_id}/simulate-payment",
+        json={"scenario": "SUCCESS"}
+    )
+
+    assert response.status_code == 409
+
+
+def test_simulate_payment_invalid_scenario(client):
+    response = client.post(
+        "/transfers",
+        json={
+            "customer_id": 1,
+            "recipient_id": 1,
+            "amount": "100.00"
+        }
+    )
+    transfer_id = response.json()["id"]
+
+    response = client.post(
+        f"/transfers/{transfer_id}/simulate-payment",
+        json={"scenario": "INVALID"}
+    )
+
+    assert response.status_code == 422
