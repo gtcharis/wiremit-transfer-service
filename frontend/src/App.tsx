@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import api from './services/api'
 import {
   LayoutDashboard, ArrowLeftRight, Users, CreditCard, Settings,
-  Bell, Plus, TrendingUp, Clock3, CheckCircle2, Menu, ArrowLeft,
+  Bell, Plus, TrendingUp, Clock3, Menu, ArrowLeft,
   RefreshCw, Send, UserRound, DollarSign, Search, Play, X
 } from 'lucide-react'
 
@@ -29,6 +29,7 @@ type Recipient = {
   phone_number?: string
   phone?: string
   country?: string
+  is_saved?: boolean
 }
 
 type PaymentScenario =
