@@ -1,289 +1,268 @@
-# Wiremit Transfer Management Service
+# Wiremit Transfer Service
 
-A RESTful transfer management service built with **Python, FastAPI, PostgreSQL and Docker**. The application manages customers, their saved recipients and money transfer instructions, including transfer fee calculation, validation, status management, payment outcome simulation and SQL reporting.
+A containerised money transfer management service developed for the **Wiremit Graduate Trainee (Engineering) Take-Home Practical**.
 
-## 1. Project Overview
+The project provides a REST API for managing customers, saved recipients and money transfers, backed by PostgreSQL. It includes fee calculation, validation, transfer lifecycle management, SQL reporting, automated tests, Docker-based development, database migrations and continuous integration.
 
-The Wiremit Transfer Management Service provides the backend foundation for managing customer transfers.
+Beyond the core assessment, the implementation explores additional product and engineering considerations through customer-owned recipient management, Quick Send, a development payment simulator, and a React dashboard connected to the deployed API.
 
-The service supports:
-
-- Customer and recipient management through relational database records.
-- Transfer creation and retrieval.
-- Automatic transfer fee calculation.
-- Customer-specific transfer history.
-- Transfer status filtering.
-- Cancellation of pending transfers.
-- Saved recipients and one-off beneficiaries through Quick Send.
-- Development payment outcome simulation.
-- SQL reporting and operational queries.
-
-## 2. Technology Stack
-
-| Component | Technology |
+| Layer | Technology |
 |---|---|
-| Programming language | Python 3.12 |
-| API framework | FastAPI |
+| Backend | Python 3.12, FastAPI |
+| ORM and data access | SQLAlchemy 2 |
 | Database | PostgreSQL 16 |
-| ORM | SQLAlchemy 2.0 |
-| Database migrations | Alembic |
+| Migrations | Alembic |
 | Validation | Pydantic |
-| Database driver | Psycopg |
 | Testing | Pytest |
-| Containerisation | Docker and Docker Compose |
-| CI/CD | GitHub Actions |
+| Frontend | React, TypeScript, Vite |
+| Styling | Tailwind CSS v4 |
+| HTTP client | Axios |
+| Icons | Lucide React |
+| Containers | Docker, Docker Compose |
+| CI | GitHub Actions |
+| Backend hosting | Railway |
+| Frontend hosting | GitHub Pages |
 
-## 3. System Architecture
+**Repository:** https://github.com/gtcharis/wiremit-transfer-service  
+**Live frontend:** https://gtcharis.github.io/wiremit-transfer-service/  
+**Live API:** https://wiremit-transfer-service-production.up.railway.app  
+**Interactive API documentation:** https://wiremit-transfer-service-production.up.railway.app/docs
 
-The application follows a layered backend architecture.
+---
 
-- **API layer:** Exposes REST endpoints through FastAPI.
-- **Schema layer:** Validates incoming requests and structures API responses using Pydantic.
-- **Service layer:** Contains business logic, including transfer fee calculation.
-- **Data access layer:** Uses SQLAlchemy to interact with PostgreSQL.
-- **Database layer:** Stores customers, recipients and transfers.
-- **Migration layer:** Uses Alembic to manage database schema changes.
+## 1. Project objectives
 
-The application separates API routing, business logic, database models and request validation to support maintainability and future extension.
+The assessment required a small, working transfer service demonstrating four principal areas:
 
-## 4. Database Design
+1. A relational database containing customers, recipients and transfers.
+2. A fee calculation rule with minimum fees and transfer amount limits.
+3. A validated API supporting transfer creation, retrieval, cancellation and customer transfer history.
+4. A reproducible Docker environment with database setup, sample data, tests and CI.
 
-The system uses three primary business entities.
+The implementation was approached as a small but extensible service rather than an isolated collection of endpoints.
 
-### Customers
+The primary engineering priorities were:
 
-Stores customer information, including:
+- Correctness of financial calculations.
+- Data integrity and customer-recipient ownership.
+- Clear separation of business logic and API concerns.
+- Validated transfer lifecycle transitions.
+- Useful SQL reporting.
+- Reproducible local development and deployment.
+- Automated verification of important behaviour.
 
-- Unique customer ID.
-- Full name.
-- Email address.
-- Creation timestamp.
+The additional features were introduced to demonstrate how the assessment foundation could evolve into a more complete transfer-management application.
 
-A customer can have multiple saved recipients and transfers.
+## 2. Solution architecture
 
-### Recipients
+The application separates the frontend, API, business logic and persistence layers.
 
-Stores beneficiary information:
+```text
+                 React Dashboard
+                 TypeScript / Vite
+                        |
+                        | HTTPS / JSON
+                        |
+                        v
+                FastAPI Application
+                        |
+          +-------------+-------------+
+          |             |             |
+          v             v             v
+     Transfer API   Recipient API  Health API
+          |             |
+          +-------------+
+                        |
+                        v
+               Business Logic Layer
+                        |
+              Fee Calculation Service
+                        |
+                        v
+                 SQLAlchemy ORM
+                        |
+                        v
+                   PostgreSQL
+```
 
-- Recipient ID.
-- Owning customer ID.
-- Full name.
-- Phone number.
-- Country.
-- Saved-recipient indicator (`is_saved`).
-- Creation timestamp.
+The API is independently usable without the frontend. FastAPI also provides interactive Swagger documentation for exploring and testing endpoints.
 
-Recipients are associated with individual customers. A customer can only initiate transfers to recipients belonging to their account.
+The frontend is deployed separately from the backend. This demonstrates a decoupled deployment model in which the user interface communicates with the API over HTTP.
 
-The `is_saved` field distinguishes between saved beneficiaries and one-off recipients created through Quick Send.
+## 3. Database design
 
-### Transfers
+The database has three principal entities: customers, recipients and transfers.
 
-Stores transfer instructions:
+### 3.1 Customers
 
-- Transfer ID.
-- Customer ID.
-- Recipient ID.
-- Transfer amount.
+A customer represents the sender or account holder initiating a transfer.
+
+A customer can have multiple saved recipients and multiple transfers.
+
+### 3.2 Recipients
+
+A recipient represents a beneficiary associated with a customer.
+
+Each recipient record belongs to one customer. The same real-world beneficiary may be saved independently by different customers, resulting in separate recipient records.
+
+The `is_saved` field distinguishes between:
+
+- Saved recipients: retained for future transfers.
+- One-off recipients: created for a single Quick Send transaction.
+
+### 3.3 Transfers
+
+A transfer represents a customer's instruction to send money to a recipient.
+
+Each transfer records:
+
+- Customer reference.
+- Recipient reference.
+- Principal amount.
 - Calculated fee.
-- Total payable amount.
+- Total amount payable.
 - Transfer status.
 - Creation timestamp.
 
-The database enforces customer-recipient ownership through a composite foreign key constraint, ensuring that a transfer cannot reference a recipient belonging to another customer.
+The relationship between customers, recipients and transfers is enforced through database constraints.
 
-### Transfer Statuses
+### 3.4 Referential integrity and ownership
 
-| Status | Description |
+A transfer must reference a recipient belonging to the same customer initiating that transfer.
+
+This is enforced at the application level and reinforced through a composite database foreign key.
+
+The recipient relationship uses the combination of `customer_id` and `recipient_id`, preventing a transfer from referencing another customer's recipient record.
+
+This is an important distinction: validating that a recipient exists is not sufficient. The system must also validate that the recipient belongs to the customer initiating the transaction.
+
+### 3.5 Transfer statuses
+
+The assessment's four statuses are retained:
+
+| Status | Meaning |
 |---|---|
-| PENDING | Transfer has been created and is awaiting further processing. |
-| PAID | Sender-side payment has been received successfully. |
-| FAILED | Transfer payment processing has failed. |
-| CANCELLED | Transfer has been cancelled before payment. |
+| `PENDING` | Transfer instruction has been created but sender-side payment has not been confirmed. |
+| `PAID` | Sender-side payment has been successfully confirmed in the simplified service model. |
+| `FAILED` | The payment attempt has failed. |
+| `CANCELLED` | A pending transfer has been cancelled. |
 
-**Important:** PAID represents successful receipt of the sender's payment. It does not necessarily mean the recipient has collected the funds.
+A cancelled or otherwise terminal transfer cannot be cancelled again.
 
-## 5. Business Rules
+The implementation returns HTTP `409 Conflict` when a cancellation is attempted against a transfer that is no longer pending.
 
-### Transfer Amount
+## 4. Fee calculation
 
-- Minimum transfer amount: USD 10.00
-- Maximum transfer amount: USD 1,000.00
+The assessment specifies:
 
-### Transfer Fee
+- Fee rate: 3% of the principal amount.
+- Minimum fee: USD 2.00.
+- Minimum transfer amount: USD 10.00.
+- Maximum transfer amount: USD 1,000.00.
 
-The service charges 3% of the transfer amount, subject to a minimum fee of USD 2.00.
+The calculation is:
 
-**Formula:**
+```text
+percentage_fee = amount × 0.03
+fee            = max(percentage_fee, 2.00)
+total          = amount + fee
+```
 
-Fee = Maximum of (3% × Transfer Amount, USD 2.00)
+The implementation uses Python's `Decimal` type rather than binary floating-point arithmetic.
 
-Total Payable = Transfer Amount + Fee
+```python
+from decimal import Decimal, ROUND_HALF_UP
 
-Examples:
+FEE_RATE = Decimal("0.03")
+MINIMUM_FEE = Decimal("2.00")
 
-| Transfer Amount | Fee | Total |
-|---:|---:|---:|
-| $10.00 | $2.00 | $12.00 |
-| $50.00 | $2.00 | $52.00 |
-| $100.00 | $3.00 | $103.00 |
-| $500.00 | $15.00 | $515.00 |
+def calculate_fee(amount: Decimal) -> Decimal:
+    percentage_fee = amount * FEE_RATE
+    fee = max(percentage_fee, MINIMUM_FEE)
 
-Financial calculations use Python `Decimal` to avoid floating-point precision issues.
+    return fee.quantize(
+        Decimal("0.01"),
+        rounding=ROUND_HALF_UP
+    )
+```
 
-### Ownership Validation
+This avoids common floating-point precision problems when handling monetary values.
 
-A transfer can only be created when:
+### Examples
 
-- The customer exists.
-- The recipient exists.
-- The recipient belongs to the specified customer.
+| Principal | Percentage fee | Applied fee | Total |
+|---:|---:|---:|---:|
+| $10.00 | $0.30 | $2.00 | $12.00 |
+| $50.00 | $1.50 | $2.00 | $52.00 |
+| $100.00 | $3.00 | $3.00 | $103.00 |
+| $500.00 | $15.00 | $15.00 | $515.00 |
+| $1,000.00 | $30.00 | $30.00 | $1,030.00 |
 
-Ownership is validated at the application level and reinforced by database constraints.
+The amount limits are validated at the API level and reinforced through database constraints.
 
-### Cancellation
+## 5. API endpoints
 
-Only transfers with a PENDING status can be cancelled. Attempts to cancel a transfer in another status return HTTP 409 Conflict.
+The API is built with FastAPI and uses Pydantic schemas for request and response validation.
 
-### Quick Send
+### 5.1 Health check
 
-Quick Send allows a customer to initiate a transfer without permanently saving the beneficiary.
-
-The service:
-
-1. Validates the customer and transfer amount.
-2. Creates a one-off recipient record.
-3. Creates the associated transfer.
-4. Marks the recipient as not saved.
-5. Returns the resulting transfer.
-
-Recipient and transfer creation occur within the same database transaction.
-
-One-off recipients are excluded from the customer's saved-recipient listing.
-
-### Payment Simulation
-
-A development-only payment simulation endpoint demonstrates sender-side payment outcomes.
-
-Supported scenarios:
-
-| Scenario | Resulting Transfer Status |
-|---|---|
-| SUCCESS | PAID |
-| INSUFFICIENT_FUNDS | FAILED |
-| PAYMENT_DECLINED | FAILED |
-| PROVIDER_ERROR | FAILED |
-| UNKNOWN_ERROR | FAILED |
-
-Only transfers with PENDING status can undergo payment simulation. Attempts to simulate terminal transfers return HTTP 409 Conflict.
-
-The simulator is intended for development and demonstration, not real payment processing. It is disabled when `APP_ENV=production`.
-
-The actual recipient payout and cash collection process is outside the current implementation.
-
-## 6. API Reference
-
-Interactive API documentation is available through Swagger UI at `/docs` when the application is running.
-
-### Endpoint Summary
-
-| Method | Endpoint | Description |
+| Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/` | Service information |
-| GET | `/health` | Application and database health check |
-| POST | `/transfers` | Create a transfer |
-| GET | `/transfers/{transfer_id}` | Retrieve a transfer |
-| PATCH | `/transfers/{transfer_id}/cancel` | Cancel a pending transfer |
-| GET | `/customers/{customer_id}/transfers` | Retrieve customer transfer history |
-| POST | `/customers/{customer_id}/recipients` | Create a saved recipient |
-| GET | `/customers/{customer_id}/recipients` | List saved recipients |
-| POST | `/customers/{customer_id}/quick-send` | Create a transfer with a one-off recipient |
-| POST | `/transfers/{transfer_id}/simulate-payment` | Simulate payment outcome |
+| GET | `/health` | Checks API availability and database connectivity. |
 
-### Create a Transfer
+A successful health check returns an affirmative status and confirms that the application can execute a database query.
 
-**POST** `/transfers`
+### 5.2 Transfer management
 
-Example request:
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/transfers` | Creates a transfer. |
+| GET | `/transfers/{transfer_id}` | Retrieves a transfer by ID. |
+| PATCH | `/transfers/{transfer_id}/cancel` | Cancels a pending transfer. |
+| GET | `/customers/{customer_id}/transfers` | Lists a customer's transfers. |
 
-```json
-{
-  "customer_id": 1,
-  "recipient_id": 1,
-  "amount": "100.00"
-}
+The customer transfer history endpoint supports an optional status filter.
+
+Example:
+
+```http
+GET /customers/1/transfers?status_filter=PENDING
 ```
 
-The service validates the customer, recipient ownership and amount, calculates the applicable fee and creates a transfer with PENDING status.
+Transfers are returned in newest-first order.
 
-### Retrieve a Transfer
+### 5.3 Recipient management
 
-**GET** `/transfers/1`
+These endpoints are additional functionality beyond the minimum assessment requirements.
 
-Returns the transfer details when the transfer exists.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/customers/{customer_id}/recipients` | Saves a recipient for a customer. |
+| GET | `/customers/{customer_id}/recipients` | Lists a customer's saved recipients. |
 
-### Cancel a Transfer
+The API ensures that recipient records remain associated with the appropriate customer.
 
-**PATCH** `/transfers/1/cancel`
+### 5.4 Quick Send
 
-Cancels a transfer if its current status is PENDING.
+An additional endpoint was introduced to support transfers to beneficiaries who are not being saved to the customer's recipient list.
 
-### Customer Transfer History
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/customers/{customer_id}/quick-send` | Creates a one-off recipient and transfer. |
 
-**GET** `/customers/1/transfers`
+The operation creates the recipient with `is_saved=False` and creates the corresponding pending transfer.
 
-Returns the customer's transfers in newest-first order.
+The intention is to demonstrate the distinction between a reusable beneficiary and a one-time transfer destination.
 
-Optional status filtering:
+### 5.5 Development payment simulation
 
-`GET /customers/1/transfers?status_filter=PAID`
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/transfers/{transfer_id}/simulate-payment` | Simulates a sender-side payment outcome. |
 
-Supported statuses: PENDING, PAID, FAILED and CANCELLED.
+This is an additional development-only feature.
 
-### Create a Saved Recipient
-
-**POST** `/customers/1/recipients`
-
-Example request:
-
-```json
-{
-  "full_name": "Tendai Moyo",
-  "phone_number": "+263771234567",
-  "country": "Zimbabwe"
-}
-```
-
-Creates a recipient associated with the specified customer.
-
-### List Saved Recipients
-
-**GET** `/customers/1/recipients`
-
-Returns the customer's saved recipients, excluding one-off recipients created through Quick Send.
-
-### Quick Send
-
-**POST** `/customers/1/quick-send`
-
-Example request:
-
-```json
-{
-  "full_name": "Patience Ndlovu",
-  "phone_number": "+263772345678",
-  "country": "Zimbabwe",
-  "amount": "100.00"
-}
-```
-
-Creates a one-off recipient and the associated pending transfer in one database transaction.
-
-### Simulate Payment
-
-**POST** `/transfers/1/simulate-payment`
-
-Example request:
+The endpoint accepts a scenario such as:
 
 ```json
 {
@@ -291,252 +270,494 @@ Example request:
 }
 ```
 
-The endpoint updates the transfer status based on the selected development scenario.
+Supported scenarios:
 
-The payment simulator is not a live payment gateway integration.
+| Scenario | Result |
+|---|---|
+| `SUCCESS` | Transfer becomes `PAID`. |
+| `INSUFFICIENT_FUNDS` | Transfer becomes `FAILED`. |
+| `PAYMENT_DECLINED` | Transfer becomes `FAILED`. |
+| `PROVIDER_ERROR` | Transfer becomes `FAILED`. |
+| `UNKNOWN_ERROR` | Transfer becomes `FAILED`. |
 
-## 7. Getting Started
+Only pending transfers can be simulated. Attempts to simulate payment against a terminal transfer return a conflict response.
 
-### Prerequisites
+The simulator is disabled when `APP_ENV=production`.
 
-Install:
+It is not a real payment integration and does not move money. It provides a deterministic way to demonstrate transfer lifecycle behaviour without external payment credentials or provider dependencies.
 
-- Docker Desktop
-- Git
+## 6. Transfer lifecycle and payment assumptions
 
-### Clone the Repository
+One important modelling decision concerns the distinction between sender-side payment collection and beneficiary payout.
 
-```bash
-git clone https://github.com/gtcharis/wiremit-transfer-service.git
+A transfer instruction and the successful receipt of funds from a sender are not necessarily the same event as the beneficiary receiving or collecting those funds.
 
-cd wiremit-transfer-service
+For this implementation:
+
+- `PENDING` represents an initiated transfer awaiting sender-side payment confirmation.
+- `PAID` represents successful sender-side payment confirmation.
+- Beneficiary payout is treated as a separate downstream operation.
+- The assessment's four transfer statuses are not overloaded with payout-specific meanings.
+
+For example, a sender may successfully fund a transfer while the beneficiary collects the funds later.
+
+A production implementation would therefore track funding and payout independently, including provider references, payout attempts, settlement status and reconciliation.
+
+The current implementation does not integrate a live bank, mobile money or card payment provider.
+
+## 7. SQL reporting
+
+The assessment required three reporting queries. These are provided in:
+
+```text
+database/queries.sql
 ```
 
-### Configure Environment Variables
+### Query 1: Pending transfers older than one hour
 
-Create a local environment file from the example.
+Returns pending transfers created more than one hour ago, together with customer and recipient information.
 
-**Windows PowerShell:**
+This demonstrates:
+
+- Date/time filtering.
+- Joins across related tables.
+- Operational identification of outstanding transfers.
+
+### Query 2: Monthly transfer amounts and fees per customer
+
+Groups transfer activity by customer and month, showing the principal amounts and associated fees.
+
+Results are ordered by transfer volume in descending order.
+
+The assessment implementation includes all recorded transfer statuses in this report. In a production financial reporting environment, the inclusion criteria would depend on whether the report is measuring initiated instructions, successfully funded transactions or completed payouts.
+
+### Query 3: Customers with no transfers
+
+Identifies customers who have not initiated any transfers.
+
+This demonstrates the use of an anti-join pattern through `NOT EXISTS`.
+
+### Running the queries
+
+With the local Docker environment running:
 
 ```powershell
-Copy-Item .env.example .env
+Get-Content .\database\queries.sql -Raw |
+docker compose exec -T db psql -U postgres -d wiremit_db
 ```
 
-Update `.env` with your own database credentials.
+The queries are deliberately maintained as readable SQL rather than hidden behind application code.
 
-Ensure the PostgreSQL credentials and database connection URLs are consistent with the Docker Compose configuration.
+## 8. Seed data
 
-Do not commit the actual `.env` file or expose database credentials.
+The project includes sample data in:
 
-### Start the Application
-
-```bash
-docker compose up -d --build
+```text
+database/seed.sql
 ```
 
-The startup process:
-
-1. Starts PostgreSQL.
-2. Waits for the database health check.
-3. Applies Alembic migrations.
-4. Loads development seed data if the database is empty.
-5. Starts the FastAPI application.
-
-### Access the Application
-
-- API: http://localhost:8000
-- Swagger documentation: http://localhost:8000/docs
-- Health check: http://localhost:8000/health
-
-### View Application Logs
-
-```bash
-docker compose logs -f api
-```
-
-### Check Running Containers
-
-```bash
-docker compose ps
-```
-
-### Stop the Application
-
-```bash
-docker compose down
-```
-
-To remove the development database volume as well:
-
-```bash
-docker compose down -v
-```
-
-**Warning:** Removing the volume permanently deletes the PostgreSQL data stored in it.
-
-## 8. Database Migrations and Seed Data
-
-Alembic manages database schema changes.
-
-Apply migrations manually:
-
-```bash
-docker compose exec api alembic upgrade head
-```
-
-Check the current migration:
-
-```bash
-docker compose exec api alembic current
-```
-
-Development seed data is maintained in:
-
-`database/seed.sql`
-
-The seed process loads sample records when the database is empty.
-
-The sample dataset contains:
+The seed dataset contains:
 
 - 4 customers.
 - 5 recipients.
 - 10 transfers.
 
-The seed process avoids reloading sample records when the database already contains customers.
+It includes a customer with no transfers so that the third reporting query can be demonstrated.
 
-## 9. SQL Reporting Queries
+The startup process checks whether customer data already exists before loading the sample dataset, avoiding repeated insertion during normal restarts.
 
-Additional SQL queries are available in:
+Development databases may contain additional records created while testing the API.
 
-`database/queries.sql`
+## 9. Testing
 
-The queries demonstrate:
-
-1. Identification of pending transfers older than one hour, including customer and recipient information.
-2. Monthly transfer amounts and fees aggregated per customer, ordered by transfer amount.
-3. Identification of customers who have never initiated a transfer.
-
-The monthly reporting query groups records by customer and calendar month. It includes all transfer statuses and aggregates transfer amounts and fees.
-
-Execute the queries from the project root using Windows PowerShell:
-
-```powershell
-Get-Content .\database\queries.sql -Raw | docker compose exec -T db psql -U postgres -d wiremit_db
-```
-
-Adjust the database user and database name if your local environment uses different values.
-
-## 10. Automated Testing
-
-The project uses Pytest for automated testing.
-
-Run tests inside the API container:
-
-```bash
-docker compose exec api pytest -v
-```
+The backend uses Pytest.
 
 The test suite covers:
 
-- Minimum and percentage fee calculations.
-- Valid transfer creation.
+- Fee calculation and minimum fee behaviour.
 - Transfer amount validation.
+- Transfer creation.
+- Customer existence validation.
 - Recipient ownership validation.
 - Transfer retrieval.
+- Transfer cancellation.
+- Invalid transfer state transitions.
 - Customer transfer history.
 - Status filtering.
-- Cancellation of pending transfers.
-- Prevention of repeated cancellation.
-- Saved recipient creation and retrieval.
-- Customer-specific recipient visibility.
-- Quick Send and one-off recipient behaviour.
-- Successful payment simulation.
-- Failed payment scenarios.
-- Invalid payment simulation requests.
-- Missing transfer handling.
-- Prevention of payment simulation on terminal transfers.
+- Recipient creation and listing.
+- Quick Send.
+- Payment simulation scenarios.
 
-**Current local test result: 29 tests passing.**
+Run the tests locally:
 
-The test suite uses `TEST_DATABASE_URL` to configure its test database connection.
+```powershell
+docker compose exec api pytest -v
+```
 
-## 11. Continuous Integration
+The last recorded local test run completed with **29 passing tests**. This is a historical verification result; the test suite should be run again against the final checked-out revision when reproducing the result.
 
-GitHub Actions runs automated tests when code is pushed to the configured branches or when pull requests are opened.
+## 10. Docker and local development
 
-The CI workflow:
+Docker Compose runs the API and PostgreSQL together.
+
+### Prerequisites
+
+- Git.
+- Docker Desktop.
+- Node.js and npm (for the frontend).
+
+### Clone the repository
+
+```bash
+git clone https://github.com/gtcharis/wiremit-transfer-service.git
+cd wiremit-transfer-service
+```
+
+### Configure environment variables
+
+Create a local environment file:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Update the credentials in `.env` for your local environment.
+
+The project uses environment variables for database connection details and application configuration. Real passwords and deployment credentials must not be committed.
+
+### Start the backend
+
+```powershell
+docker compose up --build
+```
+
+The API startup process applies Alembic migrations, loads seed data when required and starts the FastAPI application.
+
+### Local backend URLs
+
+| Resource | URL |
+|---|---|
+| API root | http://localhost:8000 |
+| Swagger UI | http://localhost:8000/docs |
+| Health check | http://localhost:8000/health |
+
+### Start the frontend
+
+```powershell
+cd frontend
+npm install
+```
+
+Create `frontend/.env`:
+
+```dotenv
+VITE_API_BASE_URL=http://localhost:8000
+```
+
+Then run:
+
+```powershell
+npm run dev
+```
+
+The frontend is available at:
+
+```text
+http://localhost:5173
+```
+
+The backend CORS configuration permits the local development origin and the deployed GitHub Pages frontend origin.
+
+## 11. Database migrations and startup
+
+Alembic manages database schema changes.
+
+Inspect the current migration:
+
+```powershell
+docker compose exec api alembic current
+```
+
+Apply migrations:
+
+```powershell
+docker compose exec api alembic upgrade head
+```
+
+The startup sequence is designed to:
+
+1. Connect to the configured database.
+2. Apply migrations.
+3. Load sample data if the database is empty.
+4. Start the API.
+
+This ensures that the application schema is managed through migrations rather than depending on manually creating tables.
+
+## 12. Continuous integration
+
+GitHub Actions provides automated backend verification.
+
+The workflow is defined in:
+
+```text
+.github/workflows/ci.yml
+```
+
+The CI pipeline:
 
 1. Checks out the repository.
 2. Sets up Python 3.12.
-3. Starts a PostgreSQL 16 service.
-4. Installs application dependencies.
+3. Starts a PostgreSQL service for the job.
+4. Installs project dependencies.
 5. Applies database migrations.
-6. Runs the automated test suite.
+6. Runs the Pytest suite.
 
-The workflow is maintained in:
+A separate frontend workflow builds and deploys the React application to GitHub Pages.
 
-`.github/workflows/ci.yml`
+This separates backend test verification from frontend deployment.
 
-Repository:
+## 13. Deployment
 
-https://github.com/gtcharis/wiremit-transfer-service
+The project uses separate deployment services for the database, backend and frontend.
 
-## 12. Assumptions and Scope
+### 13.1 PostgreSQL
 
-The implementation is based on the following assumptions:
+PostgreSQL is provisioned as a Railway service.
 
-- Customers and recipients are represented by pre-existing database records.
-- Authentication and customer registration are outside the current assessment scope.
-- A recipient record belongs to one customer.
-- The same real-world beneficiary may be represented by separate recipient records belonging to different customers.
-- Quick Send creates a one-off recipient that is not included in the customer's saved-recipient list.
-- The PAID status represents successful receipt of the sender-side payment.
-- Actual recipient payout and cash collection are outside the current implementation.
-- No live banking, mobile money or payment gateway integration is included.
-- Payment simulation is provided for development and demonstration purposes.
-- Development seed data is provided for demonstration and testing.
-- Monthly SQL reporting includes all transfer statuses.
+The backend connects to the database through Railway's service-variable references rather than using the local Docker hostname.
 
-## 13. Future Improvements
+The database connection is supplied through `DATABASE_URL`, with Railway variables used to reference the PostgreSQL service's connection details.
 
-Potential extensions include:
+This allows the same application configuration pattern to work across local and hosted environments without hardcoding database credentials.
 
-- Authentication and role-based access control.
-- Customer registration and profile management.
-- Live payment gateway integrations.
-- Recipient payout tracking and status management.
-- Transaction reconciliation.
-- Idempotency and duplicate-transfer protection.
-- Audit logging and operational monitoring.
-- Improved API pagination and filtering.
-- Payment provider integration adapters.
-- More comprehensive financial reporting.
+### 13.2 Backend API
 
-## 14. Project Structure
+The FastAPI service is deployed on Railway.
+
+```text
+https://wiremit-transfer-service-production.up.railway.app
+```
+
+Useful endpoints:
+
+```text
+/
+ /health
+ /docs
+```
+
+The health endpoint checks database connectivity, not merely whether the web process is running.
+
+### 13.3 Frontend
+
+The React application is deployed through GitHub Pages.
+
+```text
+https://gtcharis.github.io/wiremit-transfer-service/
+```
+
+The production API base URL is supplied through the Vite environment variable:
+
+```dotenv
+VITE_API_BASE_URL=https://wiremit-transfer-service-production.up.railway.app
+```
+
+The frontend communicates with the hosted backend over HTTPS.
+
+The backend CORS configuration allows the deployed GitHub Pages origin.
+
+The dashboard has been connected to the live API and displays transfer summary information retrieved from the backend.
+
+## 14. Additional product and engineering work beyond the assessment
+
+The assessment did not require a complete user interface or every additional workflow described below. These features were introduced to demonstrate further engineering considerations around transfer operations.
+
+### 14.1 Saved recipient management
+
+The recipient-management endpoints introduce the idea of a customer maintaining a reusable beneficiary list.
+
+This moves the application beyond a transfer table and towards a more realistic remittance workflow.
+
+It also demonstrates customer ownership and data isolation at the relationship level.
+
+### 14.2 Quick Send
+
+Quick Send supports a one-off transfer without permanently saving the recipient.
+
+This demonstrates an alternative user journey while preserving the same underlying transfer model.
+
+### 14.3 Payment simulation
+
+The simulator allows a reviewer to demonstrate successful and unsuccessful sender-side payment outcomes without integrating a real payment provider.
+
+It makes the transfer state model easier to exercise and test.
+
+It also makes the boundary between a transfer instruction and payment confirmation explicit.
+
+### 14.4 React dashboard
+
+A React dashboard was added to provide a browser-based interface for the service.
+
+It demonstrates:
+
+- A separate frontend application consuming the API.
+- HTTP integration using Axios.
+- A dashboard overview of transfer activity.
+- Aggregated transfer counts, principal amounts and fees.
+- Pending and paid transfer indicators.
+- A user-facing interface for the service.
+
+The dashboard is intentionally an additional demonstration layer. The backend API remains the core of the assessment implementation.
+
+### 14.5 Cloud deployment
+
+The backend and database were deployed on Railway, while the frontend was deployed independently on GitHub Pages.
+
+This demonstrates:
+
+- Environment-based configuration.
+- Managed PostgreSQL connectivity.
+- Cross-origin API communication.
+- Independent frontend and backend deployment.
+- A live application that can be reviewed without building the project locally.
+
+## 15. Assumptions and scope boundaries
+
+The assessment leaves certain operational details open. The following assumptions were made to keep the implementation focused.
+
+### Customer identity and authentication
+
+The assessment version uses seeded customer records and customer IDs to demonstrate workflows.
+
+It does not implement customer registration, login, authentication or production-grade authorisation.
+
+A customer ID supplied in a request is not proof of identity. A production implementation must derive the customer identity from an authenticated and authorised session or token.
+
+### Recipient ownership
+
+A recipient belongs to one customer.
+
+A transfer must reference a recipient owned by the same customer initiating the transfer.
+
+This is validated by the application and reinforced by the database relationship.
+
+### Payment collection
+
+`PAID` means that sender-side payment has been successfully confirmed in the simplified service model.
+
+The implementation does not connect to a live payment gateway.
+
+### Beneficiary payout
+
+Beneficiary payout is outside the current assessment scope and is treated as a separate downstream operation.
+
+A production system would need its own payout lifecycle, provider references, retry behaviour, reconciliation and settlement handling.
+
+### Payment simulator
+
+The payment simulator is for development and demonstration only.
+
+It does not move money, verify provider transactions or replace payment callbacks.
+
+An `UNKNOWN_ERROR` scenario is treated as a definitive failure for this simplified demonstration. In a real payment integration, an ambiguous timeout must be handled carefully because the provider may have processed a payment even when the application did not receive a response.
+
+### Reporting
+
+The monthly report groups all recorded transfer statuses.
+
+A production financial report would define its accounting rules explicitly and distinguish between initiated, funded, failed, cancelled and paid-out transactions where appropriate.
+
+### Currency
+
+The assessment implementation uses USD amounts.
+
+Foreign exchange conversion, multi-currency settlement and exchange-rate management are outside the current scope.
+
+### Sample data
+
+Seeded records are intended for development and demonstration. They are not real customer records.
+
+## 16. Security and production considerations
+
+This is an assessment implementation and should not be treated as a production-ready financial platform.
+
+Before production use, additional controls would be required, including:
+
+- Customer authentication and authorisation.
+- Secure secrets management and credential rotation.
+- Request idempotency for transfer creation and payment operations.
+- Verified payment-provider callbacks.
+- Payment and payout reconciliation.
+- Audit trails and immutable financial event records.
+- Stronger transaction and concurrency controls.
+- Rate limiting and abuse prevention.
+- Structured logging, monitoring and alerting.
+- Security and integration testing.
+- Data retention and privacy policies.
+- Operational recovery and incident procedures.
+
+The payment simulator is disabled in production mode. Real credentials and customer data must never be committed to the repository.
+
+## 17. Future improvements
+
+Potential next steps beyond the assessment include:
+
+1. Customer authentication and role-based authorisation.
+2. Live payment-provider integration.
+3. An independent beneficiary payout service.
+4. Idempotency keys and payment reconciliation.
+5. Transfer audit history and event logging.
+6. More comprehensive integration and security testing.
+7. Expanded dashboard workflows and operational reporting.
+8. Improved observability and deployment hardening.
+9. Explicit funding, payout and settlement records.
+10. More robust handling of asynchronous provider events and ambiguous payment outcomes.
+
+These improvements are intentionally separated from the current implementation so that the assessment remains small, understandable and testable.
+
+## 18. Engineering focus and rationale
+
+The primary engineering focus was the backend and data layer.
+
+The main areas of emphasis were:
+
+- Relational modelling and referential integrity.
+- Accurate monetary calculations using decimal arithmetic.
+- API validation and transfer lifecycle rules.
+- Customer-recipient ownership.
+- SQL reporting and joins.
+- Automated tests.
+- Containerised development.
+- Database migrations.
+- CI automation.
+
+The additional frontend, recipient-management workflows, Quick Send, payment simulator and cloud deployment demonstrate how the core service can be extended without changing its fundamental transfer model.
+
+The implementation favours explicit assumptions, small components and explainable decisions over unnecessary complexity.
+
+## 19. Repository structure
 
 ```text
 wiremit-transfer-service/
 │
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-│
 ├── app/
-│   ├── routers/
-│   │   ├── transfers.py
-│   │   └── recipients.py
-│   ├── services/
-│   │   └── fee_calculator.py
-│   ├── database.py
 │   ├── main.py
+│   ├── database.py
 │   ├── models.py
 │   ├── schemas.py
 │   ├── seed.py
-│   └── startup.py
+│   ├── startup.py
+│   │
+│   ├── routers/
+│   │   ├── transfers.py
+│   │   └── recipients.py
+│   │
+│   └── services/
+│       └── fee_calculator.py
 │
 ├── database/
-│   ├── queries.sql
-│   └── seed.sql
+│   ├── seed.sql
+│   └── queries.sql
 │
 ├── migrations/
 │   ├── versions/
@@ -549,15 +770,53 @@ wiremit-transfer-service/
 │   ├── test_recipients.py
 │   └── test_transfers.py
 │
-├── .env.example
-├── .gitignore
-├── alembic.ini
+├── frontend/
+│   ├── src/
+│   ├── public/
+│   ├── package.json
+│   └── vite.config.ts
+│
+├── .github/
+│   └── workflows/
+│       ├── ci.yml
+│       └── frontend deployment workflow
+│
 ├── Dockerfile
 ├── docker-compose.yml
 ├── requirements.txt
+├── alembic.ini
+├── .env.example
+├── .gitignore
 └── README.md
 ```
 
+## 20. Assessment and demonstration guide
+
+The project can be reviewed through the live frontend, API documentation, repository source code and local Docker environment.
+
+A suggested ten-minute demonstration:
+
+| Time | Demonstration |
+|---|---|
+| 0:00–1:00 | Introduce the architecture and technology choices. |
+| 1:00–2:00 | Show the database entities and ownership relationship. |
+| 2:00–4:00 | Demonstrate transfer creation and fee calculation. |
+| 4:00–5:00 | Demonstrate invalid input and validation. |
+| 5:00–6:00 | Demonstrate cancellation and the invalid state transition. |
+| 6:00–7:00 | Show recipient management and Quick Send. |
+| 7:00–8:00 | Demonstrate payment simulation and explain its limitations. |
+| 8:00–9:00 | Show the required SQL reporting queries. |
+| 9:00–10:00 | Show tests, Docker/CI and deployment; close with assumptions and future work. |
+
+The demonstration should prioritise the assessment's required functionality. Additional features should support the explanation rather than distract from the core requirements.
+
 ---
 
-**Developed as a backend engineering practical project.**
+**Project links**
+
+- **GitHub repository:** https://github.com/gtcharis/wiremit-transfer-service
+- **Live frontend:** https://gtcharis.github.io/wiremit-transfer-service/
+- **Live API:** https://wiremit-transfer-service-production.up.railway.app
+- **Swagger documentation:** https://wiremit-transfer-service-production.up.railway.app/docs
+
+**Wiremit Transfer Service — Graduate Trainee (Engineering) Take-Home Practical.**
