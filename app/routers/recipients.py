@@ -67,7 +67,10 @@ def get_customer_recipients(
 
     query = (
         select(Recipient)
-        .where(Recipient.customer_id == customer_id)
+        .where(
+            Recipient.customer_id == customer_id,
+            Recipient.is_saved == True  # Only fetch recipients that are saved
+        )
         .order_by(desc(Recipient.created_at))
     )
 

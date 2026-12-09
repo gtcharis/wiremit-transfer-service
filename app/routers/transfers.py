@@ -4,6 +4,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.database import get_db
 from app.models import Customer, Recipient, Transfer
@@ -11,6 +12,7 @@ from app.schemas import (
     TransferCreate,
     TransferResponse,
     TransferCancelResponse,
+    QuickSendCreate
 )
 from app.services.fee_calculator import calculate_fee
 
@@ -78,6 +80,73 @@ def create_transfer(
         )
 
     return transfer
+
+# CREATE QUICK SEND TRANSFER
+
+@router.post(
+    "/customers/{customer_id}/quick-send",
+    response_model=TransferResponse,
+    status_code=status.HTTP_201_CREATED
+)
+def quick_send(
+    customer_id: int,
+    payload: QuickSendCreate,
+    db: Session = Depends(get_db)
+):
+    # 1. Verify that the customer exists.
+    customer = db.get(Customer, customer_id)
+
+    if not customer:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Customer not found"
+        )
+
+    # 2. Calculate the transfer fee.
+    fee = calculate_fee(payload.amount)
+    total = payload.amount + fee
+
+    # 3. Create a one-off recipient.
+    recipient = Recipient(
+        customer_id=customer_id,
+        full_name=payload.full_name,
+        phone_number=payload.phone_number,
+        country=payload.country,
+        is_saved=False
+    )
+
+    try:
+        db.add(recipient)
+
+        # Flush inserts the recipient and makes its ID available,
+        # without committing the transaction.
+        db.flush()
+
+        # 4. Create the transfer linked to that recipient.
+        transfer = Transfer(
+            customer_id=customer_id,
+            recipient_id=recipient.id,
+            amount=payload.amount,
+            fee=fee,
+            total=total,
+            status="PENDING"
+        )
+
+        db.add(transfer)
+
+        # Commit both records together.
+        db.commit()
+        db.refresh(transfer)
+
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Could not create quick send transfer"
+        )
+
+    return transfer
+
 
 
 # CUSTOMER TRANSFER HISTORY

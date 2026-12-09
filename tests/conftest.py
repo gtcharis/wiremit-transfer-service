@@ -145,3 +145,14 @@ def client():
 
     # Remove the dependency override after each test.
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def db_session():
+    session = TestingSessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
+        
+        
