@@ -15,7 +15,6 @@ app = FastAPI(
 )
 
 app.include_router(transfers_router)
-app.include_router(transfers_router)
 app.include_router(recipients_router)
 
 @app.get("/")

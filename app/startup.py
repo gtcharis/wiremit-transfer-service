@@ -29,6 +29,7 @@ def main():
             "--port",
             "8000",
             "--reload",
+            "--reload-dir", "app"
         ],
     )
 
