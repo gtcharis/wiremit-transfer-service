@@ -1,5 +1,11 @@
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.database import engine
+from app.routers.transfers import router as transfers_router
+
 
 app = FastAPI(
     title="Wiremit Transfer Service",
@@ -7,12 +13,32 @@ app = FastAPI(
     version="1.0.0",
 )
 
+app.include_router(transfers_router)
+
 
 @app.get("/")
 def root():
-    return {"message": "Wiremit Transfer Service"}
+    return {
+        "message": "Wiremit Transfer Service"
+    }
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+        return {
+            "status": "ok",
+            "database": "connected"
+        }
+
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "status": "error",
+                "database": "unavailable"
+            }
+        )

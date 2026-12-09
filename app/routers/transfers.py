@@ -1,0 +1,193 @@
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import desc, select
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Customer, Recipient, Transfer
+from app.schemas import (
+    TransferCreate,
+    TransferResponse,
+    TransferCancelResponse,
+)
+from app.services.fee_calculator import calculate_fee
+
+
+router = APIRouter(tags=["Transfers"])
+
+
+# CREATE TRANSFER
+@router.post(
+    "/transfers",
+    response_model=TransferResponse,
+    status_code=status.HTTP_201_CREATED
+)
+def create_transfer(
+    payload: TransferCreate,
+    db: Session = Depends(get_db)
+):
+    # Confirm that the customer exists.
+    customer = db.get(Customer, payload.customer_id)
+
+    if not customer:
+        raise HTTPException(
+            status_code=404,
+            detail="Customer not found"
+        )
+
+    # Confirm that the recipient belongs to this customer.
+    recipient = db.scalar(
+        select(Recipient).where(
+            Recipient.id == payload.recipient_id,
+            Recipient.customer_id == payload.customer_id
+        )
+    )
+
+    if not recipient:
+        raise HTTPException(
+            status_code=404,
+            detail="Recipient not found for this customer"
+        )
+
+    # Calculate the fee and total.
+    fee = calculate_fee(payload.amount)
+    total = payload.amount + fee
+
+    # Create the transfer.
+    transfer = Transfer(
+        customer_id=payload.customer_id,
+        recipient_id=payload.recipient_id,
+        amount=payload.amount,
+        fee=fee,
+        total=total,
+        status="PENDING"
+    )
+
+    try:
+        db.add(transfer)
+        db.commit()
+        db.refresh(transfer)
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not create transfer"
+        )
+
+    return transfer
+
+
+# CUSTOMER TRANSFER HISTORY
+@router.get(
+    "/customers/{customer_id}/transfers",
+    response_model=list[TransferResponse]
+)
+def get_customer_transfers(
+    customer_id: int,
+    status_filter: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    # Confirm that the customer exists.
+    customer = db.get(Customer, customer_id)
+
+    if not customer:
+        raise HTTPException(
+            status_code=404,
+            detail="Customer not found"
+        )
+
+    # Build the base query.
+    query = select(Transfer).where(
+        Transfer.customer_id == customer_id
+    )
+
+    # Apply optional status filtering.
+    if status_filter:
+        allowed_statuses = {
+            "PENDING",
+            "PAID",
+            "FAILED",
+            "CANCELLED"
+        }
+
+        status_filter = status_filter.upper()
+
+        if status_filter not in allowed_statuses:
+            raise HTTPException(
+                status_code=422,
+                detail="Invalid transfer status"
+            )
+
+        query = query.where(
+            Transfer.status == status_filter
+        )
+
+    # Return newest transfers first.
+    query = query.order_by(desc(Transfer.created_at))
+
+    return db.scalars(query).all()
+
+
+# GET SINGLE TRANSFER
+@router.get(
+    "/transfers/{transfer_id}",
+    response_model=TransferResponse
+)
+def get_transfer(
+    transfer_id: int,
+    db: Session = Depends(get_db)
+):
+    transfer = db.get(Transfer, transfer_id)
+
+    if not transfer:
+        raise HTTPException(
+            status_code=404,
+            detail="Transfer not found"
+        )
+
+    return transfer
+
+
+# CANCEL TRANSFER
+@router.patch(
+    "/transfers/{transfer_id}/cancel",
+    response_model=TransferCancelResponse
+)
+def cancel_transfer(
+    transfer_id: int,
+    db: Session = Depends(get_db)
+):
+    # Find the transfer.
+    transfer = db.get(Transfer, transfer_id)
+
+    if not transfer:
+        raise HTTPException(
+            status_code=404,
+            detail="Transfer not found"
+        )
+
+    # Only pending transfers can be cancelled.
+    if transfer.status != "PENDING":
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot cancel a transfer with status {transfer.status}"
+        )
+
+    # Update the transfer status.
+    transfer.status = "CANCELLED"
+
+    try:
+        db.commit()
+        db.refresh(transfer)
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not cancel transfer"
+        )
+
+    return transfer
