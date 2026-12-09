@@ -6,12 +6,23 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.database import engine
 from app.routers.transfers import router as transfers_router
 from app.routers.recipients import router as recipients_router
-
+from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(
     title="Wiremit Transfer Service",
     description="A transfer management API",
     version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "https://gtcharis.github.io",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 app.include_router(transfers_router)

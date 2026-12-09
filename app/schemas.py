@@ -73,3 +73,8 @@ class PaymentSimulationRequest(BaseModel):
         "PROVIDER_ERROR",
         "UNKNOWN_ERROR"
     ]
+    
+
+class TransferWithNamesResponse(TransferResponse):
+    customer_name: str
+    recipient_name: str
